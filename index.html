@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UD10 - Simulatore Emergenza Incendio</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body {
+            font-family:'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background:#000; color:white; overflow-x:hidden;
+        }
+
+        /* FIRE & SMOKE */
+        .fire-background {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 120px; /* altezza iniziale */
+            z-index: 2;
+            /* Usiamo flex per centrare le fiamme alla base */
+            display: flex; 
+            justify-content: center;
+            align-items: flex-end; 
+            overflow: hidden;
+            pointer-events: none;
+            transition: height 0.7s ease, opacity 0.7s ease;
+        }
+
+        .smoke-overlay {
+            position: fixed;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            
+            /* 🔥 FIX: Gradiente più chiaro/biancastro per maggior visibilità */
+            background: radial-gradient(circle at top, 
+                rgba(220, 220, 220, 0.6) 0%, /* Quasi bianco all'origine */
+                rgba(180, 180, 180, 0.4) 30%, 
+                transparent 80%
+            );
+            
+            opacity: 0; /* parte invisibile all'inizio */
+            transition: opacity 1s ease;
+            z-index: 5; /* In primo piano */
+        }
+
+        .flame {
+            border-radius: 50%;
+            background: radial-gradient(circle at 50% 100%, #ff4500, #dc2626 70%, transparent 100%);
+            animation: flicker 0.3s infinite alternate;
+        }
+
+        @keyframes flicker {
+            0% { transform: scaleY(1); opacity: 1; }
+            50% { transform: scaleY(1.3) translateY(-10px); opacity: 0.8; }
+            100% { transform: scaleY(1); opacity: 1; }
+        }
+        
+        /* CONTAINER */
+        .container {
+            position: relative; z-index:3;
+            max-width:800px; max-height: 550px; margin:0 auto; padding:10px; min-height:100vh;
+            display:flex; flex-direction:column;
+        }
+
+        header {
+            text-align:center; padding:10px 8px;
+            grid-auto-columns: repeat(2, 1fr); display:flex; justify-content:space-between; align-items:center;
+            background:rgba(0,0,0,0.8); border-radius:10px; margin-bottom:6px;
+            border:2px solid #ff4500;
+        }
+
+        h1 { font-size:1.5em; color:#ff4500; margin-bottom:10px; text-shadow:0 0 20px rgba(255,69,0,0.8); }
+
+        .scenario-intro {
+            background:rgba(0,0,0,0.9); padding:10px; border-radius:8px;
+            margin-bottom:8px; border-left:3px solid #ff4500; display:none;
+        }
+        .scenario-intro.show { display:block; animation: fadeIn 0.3s; }
+        @keyframes fadeIn { from {opacity:0; transform:translateY(20px);} to {opacity:1; transform:translateY(0);} }
+        .scenario-intro h2 { color:#ff4500; margin-bottom:8px; font-size:1.5em; }
+        .scenario-intro p { line-height:1.2; color:#ddd; margin-bottom:8px; }
+
+        .alert-box { background: rgba(220,38,38,0.2); border:2px solid #dc2626; padding:10px; border-radius:5px; margin-top:10px; }
+        .alert-box strong { color:#ff4500; }
+
+        .start-btn {
+            background:linear-gradient(135deg,#dc2626 0%,#991b1b 100%);
+            color:white; border:none; padding:9px 30px; font-size:1em; font-weight:bold;
+            border-radius:30px; cursor:pointer; margin:15px auto; display:block;
+            box-shadow:0 8px 20px rgba(220,38,38,0.5); transition:all 0.3s;
+        }
+        .start-btn:hover { transform:translateY(-3px); box-shadow:0 13px 40px rgba(220,38,38,0.7); }
+
+        .decision-container { display:none; }
+        .decision-container.active { display:block; animation: fadeIn 0.3s; }
+
+        .status-bar {
+            display:flex; justify-content:space-around;
+            background:rgba(0,0,0,0.9); padding:10px; border-radius:8px; margin-bottom:10px;
+            border:2px solid #ff4500;
+        }
+        .status-item { text-align:center; }
+        .status-value { font-size:1.2em; font-weight:bold; color:#ff4500; text-shadow:0 0 5px rgba(255,69,0,0.8);}
+        .status-label { font-size:1em; color:#999; margin-top:3px; }
+        .timer-circle { width:40px; height:40px; border-radius:50%; background:conic-gradient(#ff4500 0deg, #dc2626 360deg);
+            display:flex; align-items:center; justify-content:center; font-size:1.5em; font-weight:bold; margin:0 auto; box-shadow:0 0 15px rgba(255,69,0,0.8); animation:pulse 1s infinite;
+        }
+        @keyframes pulse {0%,100%{transform:scale(1);}50%{transform:scale(1.05);}}
+        .timer-circle.warning { background:conic-gradient(#fbbf24 0deg,#f59e0b 360deg); animation:shake 0.5s infinite;}
+        .timer-circle.danger { background:conic-gradient(#dc2626 0deg,#991b1b 360deg); animation:shake 0.2s infinite;}
+        @keyframes shake {0%,100%{transform:translateX(0);}25%{transform:translateX(-5px);}75%{transform:translateX(5px);}}
+
+        .situation-box { background:rgba(0,0,0,0.9); padding:10px; border-radius:8px; margin-bottom:10px; border-left:5px solid #ff4500; }
+        .situation-title { font-size:1.2em; color:#ff4500; margin-bottom:10px; display:flex; align-items:center; gap:5px; }
+        .situation-description { font-size:1em; line-height:1; color:#ddd; margin-bottom:8px; }
+        .choices-grid { display:grid; gap:8px; }
+        .choice-card {
+            background: rgba(30,30,30,0.9); border:2px solid #444; border-radius:6px; padding:10px; cursor:pointer;
+            transition:all 0.3s; position:relative; overflow:hidden;
+        }
+        .choice-card:hover:not(.disabled) { border-color:#ff4500; transform:translateX(5px); box-shadow:0 5px 20px rgba(255,69,0,0.3); }
+        .choice-card.disabled { opacity:0.5; cursor:not-allowed; }
+        .choice-card.selected { border-color:#ff4500; background:rgba(255,69,0,0.2); }
+        .choice-card.correct { border-color:#10b981; background:rgba(16,185,129,0.2); animation:correctFlash 0.3s; }
+        @keyframes correctFlash {0%,100%{transform:scale(1);}50%{transform:scale(1.02);}}
+        .choice-card.incorrect { border-color:#ef4444; background:rgba(239,68,68,0.2); animation:incorrectShake 0.3s; }
+        @keyframes incorrectShake {0%,100%{transform:translateX(0);}25%{transform:translateX(-10px);}75%{transform:translateX(10px);}}
+        .choice-letter { display:inline-block; width:20px; height:20px; background:#ff4500; color:white; border-radius:50%;
+            text-align:center; line-height:17px; font-weight:bold; margin-right:15px; font-size:1em;
+        }
+        .choice-text { color:#fff; font-size:1em; line-height:1; }
+        .choice-consequence { display:none; margin-top:10px; padding:15px; border-radius:6px; font-size:1em; line-height:1.2; }
+        .choice-consequence.show { display:block; animation:slideDown 0.3s; }
+        @keyframes slideDown { from{opacity:0; transform:translateY(-10px);} to{opacity:1; transform:translateY(0);} }
+        .choice-consequence.correct { background: rgba(16,185,129,0.2); border-left:4px solid #10b981; color:#d1fae5; }
+        .choice-consequence.incorrect { background: rgba(239,68,68,0.2); border-left:4px solid #ef4444; color:#fecaca; }
+
+        .reference { font-size:1em; color:#999; font-style:italic; margin-top:8px; }
+
+        /* Final report */
+        .final-report { display:none; background:rgba(0,0,0,0.95); padding:40px; border-radius:20px; border:3px solid #ff4500; }
+        .final-report.show { display:block; animation:fadeIn 0.5s; }
+        .report-title { font-size:2.5em; text-align:center; margin-bottom:20px; text-shadow:0 0 20px rgba(255,69,0,0.8); }
+        .report-title.excellent { color:#10b981; } .report-title.good { color:#fbbf24; } .report-title.poor { color:#ef4444; }
+        .report-score { text-align:center; font-size:2.5em; font-weight:bold; margin:30px 0; color:#ff4500; }
+        .report-metrics { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:20px 0; }
+        .metric-card { background:rgba(30,30,30,0.8); padding:10px; border-radius:12px; text-align:center; border:2px solid #444; }
+        .metric-value { font-size:2em; font-weight:bold; color:#ff4500; margin-bottom:10px; }
+        .metric-label { color:#999; font-size:0.9em; }
+        .report-summary { background:rgba(30,30,30,0.8); padding:25px; border-radius:12px; margin-top:30px; border-left:5px solid #ff4500; }
+        .summary-item { padding:20px; margin-bottom:15px; border-radius:10px; border-left:4px solid #444; }
+        .summary-item.correct { background: rgba(16,185,129,0.1); border-left-color:#10b981; }
+        .summary-item.incorrect { background: rgba(239,68,68,0.1); border-left-color:#ef4444; }
+        .summary-item strong { display:block; margin-bottom:10px; font-size:1.1em; }
+
+        @media (max-width:800px) {
+            .container { padding:10px; }
+            h1 { font-size:1.5em; }
+            .report-metrics { grid-template-columns:1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="fire-background" id="fireBackground"></div>
+    <div class="smoke-overlay" id="smokeOverlay"></div>
+
+    <div class="container">
+        <header id="header">
+            <h1>🔥 UD10 - Simulatore Emergenza Incendio a Bordo</h1>
+                    </header>
+
+        <div class="scenario-intro show" id="scenarioIntro">
+            <h2>🚨 SCENARIO</h2>
+            <p>Sei il comandante di un peschereccio da pesca a strascico di 24 metri. Sono le <strong>03:30</strong> di una notte di novembre. Stai rientrando da una battuta di pesca notturna.</p>
+            <p>A bordo ci sono 6 membri dell'equipaggio: tu (comandante), il motorista, il nostromo e 3 marinai. Sei a <strong>15 miglia nautiche dalla costa</strong>, mare mosso forza 4, temperatura esterna 8°C.</p>
+            <p>Il motore diesel principale è in funzione. Nei serbatoi ci sono ancora 800 litri di gasolio. In sala macchine la temperatura è di 45°C.</p>
+
+            <div class="alert-box">
+                <strong>⚠️ ALERT</strong><br>
+                Improvvisamente senti urlare dal sottocoperta: "COMANDANTE! FUOCO IN SALA MACCHINE!"<br>
+                Una perdita di gasolio ha raggiunto il collettore di scarico surriscaldato. Le fiamme si stanno propagando rapidamente tra i motori. Fumo nero denso sale verso la plancia.
+                <br><br>
+                <strong style="color:#ff4500; font-size:1.2em;">Hai 20 secondi per ogni decisione. In mare, ogni scelta può essere fatale.</strong>
+            </div>
+
+            <button class="start-btn" onclick="startSimulation()">🔥 AVVIA EMERGENZA</button>
+        </div>
+
+        <div id="decisionsContainer"></div>
+        <div class="final-report" id="finalReport"></div>
+    </div>
+
+    <script>
+        /* ---------------- FIRE & SMOKE ---------------- */
+        const fireBackground = document.getElementById('fireBackground');
+        const smokeOverlay = document.getElementById('smokeOverlay');
+
+        // 🔥 FIX: Chiamata iniziale con altezza base
+        generateFlames(30, 120);
+
+        // 🔥 FIX: Funzione modificata per accettare l'altezza del contenitore
+        function generateFlames(count = 30, containerHeight = 120) {
+            fireBackground.innerHTML = '';
+            
+            // Calcola altezza massima delle singole fiamme in proporzione al contenitore
+            const maxFlameHeight = Math.max(60, containerHeight * 0.75); // Max 75% dell'altezza del contenitore
+            const minFlameHeight = maxFlameHeight * 0.4; // Altezza base minima
+            
+            for (let i = 0; i < count; i++) {
+                const flame = document.createElement('div');
+                flame.classList.add('flame');
+                flame.style.animationDuration = (0.3 + Math.random() * 0.5) + 's';
+                
+                // Imposta l'altezza dinamica
+                flame.style.height = (minFlameHeight + Math.random() * (maxFlameHeight - minFlameHeight)) + 'px';
+                
+                flame.style.width = (10 + Math.random() * 15) + 'px';
+                flame.style.margin = "0 3px";
+                fireBackground.appendChild(flame);
+            }
+        }
+
+        function updateFireAndSmoke() {
+            const totalDecisions = decisions.length;
+            const currentDecisionsTaken = userChoices.length;
+
+            if (currentDecisionsTaken === 0) {
+                fireBackground.style.height = '120px';
+                smokeOverlay.style.opacity = '0';
+                generateFlames(30, 120);
+                return;
+            }
+
+            // 1. Calcola il Tasso di Fallimento (Failure Rate)
+            const correctCount = userChoices.filter(c => c.correct).length;
+            const failureRate = 1 - (correctCount / currentDecisionsTaken); 
+            
+            // 2. Altezza Fiamme: da 120px (minimo) a 400px (massimo)
+            const minFireHeight = 120;
+            const maxFireHeight = 400;
+            const heightRange = maxFireHeight - minFireHeight;
+
+            const newFireHeight = minFireHeight + (failureRate * heightRange);
+
+            // 3. Opacità Fumo: da 0.3 (minimo, fumo leggero) a 1.0 (massimo, fumo denso)
+            const minSmokeOpacity = 0.3; 
+            const maxSmokeOpacity = 1.0;
+            const opacityRange = maxSmokeOpacity - minSmokeOpacity;
+            
+            const newSmokeOpacity = minSmokeOpacity + (failureRate * opacityRange);
+
+            // 4. Applica gli stili e genera fiamme in proporzione
+            fireBackground.style.height = newFireHeight + 'px';
+            smokeOverlay.style.opacity = newSmokeOpacity;
+
+            // Passa la nuova altezza al generatore di fiamme per scalarle
+            if (newFireHeight > 250) {
+                generateFlames(60, newFireHeight); // Più fiamme e più alte
+            } else if (newFireHeight > 150) {
+                generateFlames(40, newFireHeight); 
+            } else {
+                generateFlames(20, newFireHeight); // Meno fiamme e meno alte
+            }
+        }
+        
+        /* ---------------- DECISIONS ---------------- */
+        const decisions = [
+    {
+        id: 1,
+        title: '🚨 DECISIONE 1: Primi 20 secondi',
+        description: 'Sei il comandante di un peschereccio a 15 miglia dalla costa. Sono le 03:30 del mattino. A bordo ci sono 6 membri dell\'equipaggio. Stai rientrando dalla battuta di pesca notturna.',
+        question: 'Improvvisamente senti urlare dal sottocoperta: "FUOCO! FUOCO IN SALA MACCHINE!" Vedi fumo nero uscire dalla scaletta. Qual è la TUA PRIMA AZIONE?',
+        choices: [
+            {
+                id: 'a',
+                text: 'Attivo l\'allarme generale e ordino all\'equipaggio di radunarsi sul ponte con i giubbotti salvagente',
+                correct: true,
+                consequence: '✅ CORRETTO. Hai seguito la procedura IMO per emergenze a bordo: PRIMA segnale d\'allarme generale (7+1), POI raduno equipaggio in zona sicura. I 6 membri salgono immediatamente sul ponte. Guadagni tempo prezioso per valutare.',
+                reference: 'SOLAS - Convenzione Internazionale Sicurezza Vita in Mare',
+                effects: { time: 0, safety: 20, damage: 0 }
+            },
+            {
+                id: 'b',
+                text: 'Corro subito in sala macchine con l\'estintore più vicino per spegnere le fiamme',
+                correct: false,
+                consequence: '❌ ERRORE GRAVE. Scendere in sala macchine in fiamme SENZA aver allertato l\'equipaggio ti espone a intrappolamento. Il fumo ti coglie sulle scale. Perdi conoscenza. Ora l\'equipaggio deve salvare te E gestire l\'incendio. Tempo perso: 2 minuti critici.',
+                reference: 'D.Lgs. 271/1999 - Procedure emergenza nave',
+                effects: { time: -120, safety: -30, damage: 15 }
+            },
+            {
+                id: 'c',
+                text: 'Chiamo immediatamente la Guardia Costiera sul canale 16 VHF e poi valuto',
+                correct: false,
+                consequence: '⚠️ PREMATURO. La chiamata alla Guardia Costiera è fondamentale ma NON è la prima azione. Prima devi: allarme generale, raduno equipaggio, valutazione gravità. Solo DOPO chiami i soccorsi. Hai perso 45 secondi senza coordinare l\'equipaggio.',
+                reference: 'Procedura emergenza GMDSS',
+                effects: { time: -45, safety: -15, damage: 10 }
+            }
+        ]
+    },
+    {
+        id: 2,
+        title: '🔔 DECISIONE 2: Valutazione e Comunicazione',
+        description: 'L\'equipaggio è radunato sul ponte. Il fumo nero esce copioso dalla sala macchine. Il motore è ancora acceso. L\'incendio sta crescendo rapidamente.',
+        question: 'Come gestisci la situazione e la comunicazione?',
+        choices: [
+            {
+                id: 'a',
+                text: 'Urlo "PREPARATE LA ZATTERA, ABBANDONEREMO LA NAVE!" e corro verso i mezzi di salvataggio',
+                correct: false,
+                consequence: '❌ PANICO INGIUSTIFICATO. Ordinare abbandono nave senza aver tentato lo spegnimento è prematuro e illegale (obbligo di tentare salvataggio mezzi). Crei panico. Due marinai si lanciano in mare senza giubbotto. Ora hai 2 uomini in acqua + incendio.',
+                reference: 'Codice Navigazione art. 1097 - Obbligo comandante',
+                effects: { time: -60, safety: -40, damage: 20 }
+            },
+            {
+                id: 'b',
+                text: 'Mando un SMS WhatsApp al gruppo "incendio sala macchine aiuto"',
+                correct: false,
+                consequence: '❌ INADEGUATO. WhatsApp NON è sistema d\'emergenza marittimo. Devi usare VHF canale 16. Il messaggio non raggiunge la Guardia Costiera. Perdi 3 minuti prima che qualcuno risponda. Nel frattempo l\'incendio raggiunge i serbatoi.',
+                reference: 'GMDSS - Sistema Mondiale Soccorso Marittimo',
+                effects: { time: -180, safety: -25, damage: 25 }
+            },
+            {
+                id: 'c',
+                text: 'Ordino: "Motorista spegni motore e chiudi valvole gasolio. Nostromo prendi estintore CO2. Tu alla radio VHF in ascolto". Valuto se tentare spegnimento o abbandonare',
+                correct: true,
+                consequence: '✅ ECCELLENTE. Hai assegnato compiti chiari seguendo la procedura: 1) blocco alimentazione combustibile, 2) preparazione mezzi estinzione, 3) presidio comunicazioni. Coordinamento perfetto. L\'equipaggio sa cosa fare. Nessun panico.',
+                reference: 'ISM Code - Gestione Sicurezza Internazionale',
+                effects: { time: 0, safety: 30, damage: 0 }
+            }
+        ]
+    },
+    {
+        id: 3,
+        title: '🧯 DECISIONE 3: Primo Intervento Antincendio',
+        description: 'Il motore è spento. Le valvole del gasolio sono chiuse. Hai a disposizione: 2 estintori CO2 da 5kg, 1 estintore a polvere da 6kg, manichetta antincendio con acqua di mare. Le fiamme sono visibili dalla scaletta, alte circa 1 metro.',
+        question: 'Quale mezzo estinguente usi e come?',
+        choices: [
+            {
+                id: 'a',
+                text: 'Uso la manichetta con acqua di mare ad alta pressione puntando direttamente sulle fiamme',
+                correct: false,
+                consequence: '❌ ERRORE TECNICO GRAVE. L\'acqua su un incendio di gasolio/olio provoca ESPLOSIONE per vaporizzazione istantanea. Il getto d\'acqua nebulizza il combustibile incendiato. Flashover. Ustioni gravi a te e al nostromo. Incendio fuori controllo.',
+                reference: 'Classi di fuoco - Incendio Classe B vietato H2O',
+                effects: { time: -90, safety: -45, damage: 40 }
+            },
+            {
+                id: 'b',
+                text: 'Prendo i 2 estintori CO2, mi proteggo con straccio bagnato sul viso, scendo in sala macchine e spruzzo alla base delle fiamme con movimento a ventaglio, tenendo la schiena verso l\'uscita',
+                correct: true,
+                consequence: '✅ PERFETTO. Tecnica corretta per incendio Classe B (idrocarburi): CO2 soffoca le fiamme senza reazione esplosiva. Protezione vie respiratorie, distanza sicurezza 3m, via di fuga libera. Domato in 45 secondi. Danni limitati a sala macchine. Motore recuperabile.',
+                reference: 'SOLAS Cap. II-2 - Mezzi estinzione marittimi',
+                effects: { time: 0, safety: 25, damage: -20 }
+            },
+            {
+                id: 'c',
+                text: 'Non intervengo: l\'incendio è troppo vicino ai serbatoi. Ordino abbandono nave immediato',
+                correct: false,
+                consequence: '⚠️ ECCESSIVAMENTE PRUDENTE. L\'incendio era ancora contenibile con CO2. La tua scelta porta alla distruzione totale del peschereccio (valore: 800.000€). Equipaggio salvo ma nave persa. L\'assicurazione contesterà mancato tentativo spegnimento.',
+                reference: 'Obbligo tentativo salvataggio - Codice Navigazione',
+                effects: { time: 0, safety: 15, damage: 50 }
+            }
+        ]
+    },
+    {
+        id: 4,
+        title: '📞 DECISIONE 4: Chiamata Soccorsi Marittimi',
+        description: 'Hai domato parzialmente l\'incendio ma serve assistenza. Sei a 15 miglia dalla costa, posizione 43°45\'N 13°12\'E. Vento forza 4, mare mosso. Devi chiamare la Guardia Costiera.',
+        question: 'Come effettui la chiamata di soccorso sul VHF canale 16?',
+        choices: [
+            {
+                id: 'a',
+                text: '"Mayday Mayday Mayday, qui peschereccio Stella Marina, incendio a bordo, posizione 15 miglia da Ancona, serve aiuto, passo"',
+                correct: false,
+                consequence: '❌ COMUNICAZIONE INCOMPLETA. Mancano: posizione GPS precisa, numero persone a bordo, gravità incendio, se serve evacuazione. La Guardia Costiera perde 3 minuti a richiedere info. Ritardo invio motovedetta: 8 minuti totali.',
+                reference: 'Procedura Mayday - GMDSS',
+                effects: { time: -180, safety: -15, damage: 15 }
+            },
+            {
+                id: 'b',
+                text: '"Mayday Mayday Mayday, qui peschereccio Stella Marina IMO 1234567, incendio sala macchine sotto controllo parziale, posizione 43°45\'N 13°12\'E, 6 persone a bordo tutte incolumi, richiedo assistenza motovedetta, motore fermo alla deriva, passo"',
+                correct: true,
+                consequence: '✅ PERFETTO. Comunicazione completa protocollo Mayday: identificativo nave, tipo emergenza, posizione GPS, persone a bordo, stato emergenza, richiesta specifica. Guardia Costiera invia motovedetta + elicottero. ETA: 18 minuti. Comunicazione registrata correttamente.',
+                reference: 'GMDSS - Procedura chiamata soccorso',
+                effects: { time: 0, safety: 30, damage: -10 }
+            },
+            {
+                id: 'c',
+                text: 'Accendo il razzo a paracadute rosso e aspetto che qualcuno mi veda',
+                correct: false,
+                consequence: '❌ INSUFFICIENTE. Il razzo è segnale visivo SUPPLEMENTARE, non sostitutivo della chiamata VHF. Di notte a 15 miglia dalla costa nessuno vede. La Guardia Costiera non sa della tua emergenza. Vai alla deriva per 40 minuti prima che radar costiero ti rilevi.',
+                reference: 'SOLAS - Mezzi segn. soccorso sono COMPLEMENTARI',
+                effects: { time: -240, safety: -20, damage: 25 }
+            }
+        ]
+    },
+    {
+        id: 5,
+        title: '⚡ DECISIONE 5: Gestione Impianto Elettrico',
+        description: 'L\'incendio è domato ma fuma ancora. Il quadro elettrico principale è vicino alla zona interessata. L\'impianto è ancora sotto tensione (24V batterie). Rischio cortocircuito e riaccensione.',
+        question: 'Come gestisci l\'impianto elettrico?',
+        choices: [
+            {
+                id: 'a',
+                text: 'Vado al quadro elettrico, apro l\'interruttore generale, stacco i poli delle batterie. Isolo completamente l\'impianto. Uso solo torce a batteria',
+                correct: true,
+                consequence: '✅ CORRETTO. Hai eliminato ogni fonte elettrica di riaccensione. Procedura: stacco generale, poi batterie, verifica assenza tensione. Torce portatili per illuminazione. Evitato rischio cortocircuito. Temperatura sala macchine scende. Situazione sotto controllo.',
+                reference: 'D.Lgs. 271/1999 - Sicurezza impianti bordo',
+                effects: { time: 0, safety: 25, damage: -15 }
+            },
+            {
+                id: 'b',
+                text: 'Lascio l\'impianto acceso: serve corrente per le pompe di sentina e le luci di emergenza',
+                correct: false,
+                consequence: '❌ RISCHIO ALTISSIMO. Con cavi danneggiati dal calore, il cortocircuito è probabile. Dopo 5 minuti: scintilla > riaccensione > secondo incendio più esteso. Questa volta raggiunge la plancia. Danni: +150.000€. Obbligo abbandono nave.',
+                reference: 'Incendi secondari da impianto elettrico',
+                effects: { time: -300, safety: -35, damage: 45 }
+            },
+            {
+                id: 'c',
+                text: 'Aspetto la Guardia Costiera: loro hanno elettricisti specializzati',
+                correct: false,
+                consequence: '⚠️ RITARDO PERICOLOSO. La GC arriva in 18 minuti. Nel frattempo un cavo surriscaldato va in cortocircuito. Piccolo incendio secondario che devi spegnere di nuovo. Hai perso tempo prezioso. Danni aggiuntivi: +20.000€.',
+                reference: 'Tempestività intervento comandante',
+                effects: { time: -180, safety: -20, damage: 20 }
+            }
+        ]
+    },
+    {
+        id: 6,
+        title: '👥 DECISIONE 6: Controllo Equipaggio',
+        description: 'La situazione sembra sotto controllo. La Guardia Costiera sta arrivando. Devi verificare le condizioni dell\'equipaggio. Uno dei marinai tossisce per il fumo inalato.',
+        question: 'Come procedi con il controllo dell\'equipaggio?',
+        choices: [
+            {
+                id: 'a',
+                text: 'Chiedo a tutti: "State bene?" - Rispondono "Sì" - "Ok perfetto, continuiamo"',
+                correct: false,
+                consequence: '❌ CONTROLLO INSUFFICIENTE. Dopo 10 minuti il marinaio che tossiva collassa: intossicazione da CO. Serve evacuazione medica urgente via elicottero. Scopri che aveva inalato fumi per 2 minuti in sala macchine. Ora è emergenza sanitaria.',
+                reference: 'Intossicazione monossido - Sintomi ritardati',
+                effects: { time: -120, safety: -40, damage: 10 }
+            },
+            {
+                id: 'b',
+                text: 'Controllo uno per uno: respiro, tosse, mal di testa, nausea. Il marinaio con tosse lo faccio sedere, ossigeno se disponibile, lo tengo sotto osservazione. Informo Guardia Costiera di 1 possibile intossicato',
+                correct: true,
+                consequence: '✅ PERFETTO. Hai seguito il protocollo medico d\'emergenza: valutazione sintomi intossicazione CO (tosse, cefalea, nausea), riposo paziente, O2 se disponibile, comunicazione preventiva a soccorsi. L\'elicottero porta medico a bordo. Marinaio visitato, nessuna conseguenza grave.',
+                reference: 'Primo soccorso marittimo - Inalazione fumi',
+                effects: { time: 0, safety: 35, damage: 0 }
+            },
+            {
+                id: 'c',
+                text: 'Mando il marinaio che tossisce sottocoperta a riposarsi in cabina',
+                correct: false,
+                consequence: '❌ ERRORE FATALE. Un intossicato da CO NON deve essere lasciato solo in ambiente chiuso. Dopo 15 minuti va in arresto respiratorio. Lo trovate incosciente. Serve RCP e intubazione d\'emergenza. Evacuazione urgente. Prognosi: 30 giorni. Denuncia penale art. 590 c.p.',
+                reference: 'Art. 590 c.p. - Lesioni colpose',
+                effects: { time: -180, safety: -50, damage: 15 }
+            }
+        ]
+    },
+    {
+        id: 7,
+        title: '🚒 DECISIONE 7: Post-Emergenza',
+        description: 'La Guardia Costiera è arrivata. L\'incendio è completamente spento. La sala macchine è danneggiata ma lo scafo è integro. Equipaggio tutto salvo (1 lieve intossicazione). Sei rimorchiato in porto.',
+        question: 'Quali sono le tue azioni IMMEDIATE una volta in porto?',
+        choices: [
+            {
+                id: 'a',
+                text: 'Interdico la nave, redigo rapporto d\'incidente con foto, comunico evento a Capitaneria e Armatore, convoco equipaggio per debriefing, organizzo verifica periti per danni e riparazioni, consulto medico competente per il marinaio intossicato',
+                correct: true,
+                consequence: '✅ ECCELLENTE. Hai seguito TUTTI gli obblighi post-incidente nave: interdizione fino a verifica, rapporto eventi (obbligatorio per legge), comunicazioni autorità marittime entro 24h, debriefing equipaggio per analisi cause, perizia danni, controllo sanitario. Procedura impeccabile. Nessuna contestazione.',
+                reference: 'Codice Navigazione + D.Lgs. 271/1999',
+                effects: { time: 0, safety: 40, damage: -10 }
+            },
+            {
+                id: 'b',
+                text: 'Mando tutti a casa e domani vediamo i danni con l\'assicurazione',
+                correct: false,
+                consequence: '❌ GRAVE VIOLAZIONE. Obbligo di: rapporto scritto immediato alla Capitaneria (entro 24h), interdizione nave, verifica strutturale, debriefing sicurezza. Rimandare tutti a casa senza documentare è omissione. Sanzione Capitaneria: 2.000-12.000€. Possibile sospensione licenza comandante.',
+                reference: 'Codice Navigazione art. 1143 - Rapporto eventi',
+                effects: { time: 0, safety: -30, damage: 15 }
+            },
+            {
+                id: 'c',
+                text: 'Chiamo subito l\'assicurazione e organizzo le riparazioni per ripartire domani',
+                correct: false,
+                consequence: '⚠️ PROCEDURA ERRATA. Prima dell\'assicurazione serve: rapporto Capitaneria, verifica periti tecnici abilitati (struttura + impianti), nulla osta navigazione. Ripartire senza autorizzazione = sequestro nave + denuncia. Fermo forzato: 15 giorni. Perdita economica battute pesca.',
+                reference: 'Certificazione idoneità dopo sinistro',
+                effects: { time: 0, safety: -25, damage: 20 }
+            }
+        ]
+    }
+];
+
+        let currentDecision = 0;
+        let userChoices = [];
+        let timeLeft = 20;
+        let timerInterval;
+        let totalTime = 0;
+        let safetyScore = 100;
+        let damageScore = 0;
+
+        function startSimulation(){
+            document.getElementById('scenarioIntro').style.display='none';
+           document.getElementById('header').style.display = 'none';
+            // 🔥 FIX: Non impostiamo l'opacità qui, ma chiamiamo la funzione di update
+            updateFireAndSmoke(); 
+            showDecision(0);
+        }
+
+        function showDecision(index){
+            if(index>=decisions.length){ showFinalReport(); return; }
+            currentDecision=index;
+            const decision=decisions[index];
+            const container=document.getElementById('decisionsContainer');
+            container.innerHTML=`
+                <div class="decision-container active">
+                    <div class="status-bar">
+                        <div class="status-item">
+                            <div class="timer-circle" id="timerCircle"><span id="timerValue">20</span></div>
+                            <div class="status-label">Secondi rimasti</div>
+                        </div>
+                        <div class="status-item">
+                            <div class="status-value">${index+1}/${decisions.length}</div>
+                            <div class="status-label">Decisione</div>
+                        </div>
+                        <div class="status-item">
+                            <div class="status-value" id="safetyDisplay">${Math.max(0, Math.min(100, safetyScore))}%</div>
+                            <div class="status-label">Sicurezza</div>
+                        </div>
+                    </div>
+
+                    <div class="situation-box">
+                        <div class="situation-title">🔥 ${decision.title}</div>
+                        <div class="situation-description">${decision.description}</div>
+                        <strong style="color:#ff4500; font-size:1.2em;">${decision.question}</strong>
+                    </div>
+
+                    <div class="choices-grid">
+                        ${decision.choices.map(choice=>`
+                            <div class="choice-card" id="choice-${choice.id}" onclick="selectChoice('${choice.id}')">
+                                <span class="choice-letter">${choice.id.toUpperCase()}</span>
+                                <span class="choice-text">${choice.text}</span>
+                                <div class="choice-consequence" id="consequence-${choice.id}">
+                                    ${choice.consequence}
+                                    <div class="reference">📖 ${choice.reference}</div>
+                                </div>
+                            </div>`).join('')}
+                            <div class="footer-buttons" style="display:flex; justify-content:space-between; gap:20px; margin-top:30px;">
+                                <button class="start-btn" style="flex:1;" onclick="restartGame()">🔄 Ricomincia</button>
+                                <button class="start-btn" style="flex:1;" onclick="window.close()">✕ Torna al Corso</button>
+                            </div>
+                    </div>
+                </div>`;
+                
+            startTimer();
+        }
+
+        function startTimer(){
+            timeLeft=20;
+            updateTimerDisplay();
+            timerInterval=setInterval(()=>{
+                timeLeft--; totalTime++;
+                updateTimerDisplay();
+                if(timeLeft<=0){ clearInterval(timerInterval); autoSelectWrong(); }
+            },1000);
+        }
+
+        function updateTimerDisplay(){
+            const timerValue=document.getElementById('timerValue');
+            const timerCircle=document.getElementById('timerCircle');
+            if(timerValue){ timerValue.textContent=timeLeft;
+                timerCircle.className='timer-circle';
+                                if(timeLeft<=5){ timerCircle.classList.add('danger'); }
+                else if(timeLeft<=10){ timerCircle.classList.add('warning'); }
+            }
+        }
+
+        function autoSelectWrong(){
+            const decision=decisions[currentDecision];
+            // Seleziona la prima scelta non corretta come default (se presente)
+            const wrongChoice = decision.choices.find(c=>!c.correct); 
+            if(wrongChoice){ selectChoice(wrongChoice.id, true); } else { selectChoice(decision.choices[0].id, true); }
+        }
+
+        function selectChoice(choiceId, isTimeout = false){
+            clearInterval(timerInterval);
+            const decision=decisions[currentDecision];
+            const selectedChoice=decision.choices.find(c=>c.id===choiceId);
+            if(!selectedChoice) return;
+
+            userChoices.push(selectedChoice);
+            
+            // 🔥 CHIAMATA ALL'UPDATE DINAMICO
+            updateFireAndSmoke(); 
+
+            // Applica effetti
+            safetyScore += selectedChoice.effects.safety;
+            damageScore += selectedChoice.effects.damage;
+
+            // Mostra conseguenza
+            const consequenceDiv=document.getElementById(`consequence-${choiceId}`);
+            consequenceDiv.classList.add('show');
+            consequenceDiv.classList.add(selectedChoice.correct ? 'correct' : 'incorrect');
+            
+            // Applica stili card
+            const selectedCard = document.getElementById(`choice-${choiceId}`);
+            selectedCard.classList.add('selected');
+            selectedCard.classList.add(selectedChoice.correct ? 'correct' : 'incorrect');
+            
+            // Disabilita tutte le altre
+            decision.choices.forEach(choice => {
+                const card = document.getElementById(`choice-${choice.id}`);
+                card.onclick = null; // Rimuove il gestore eventi
+                if(choice.id !== choiceId) {
+                    card.classList.add('disabled');
+                }
+            });
+        
+           function restartGame() {
+                location.reload();
+            }
+            // Aggiorna Sicurezza
+            document.getElementById('safetyDisplay').textContent = `${Math.max(0, Math.min(100, safetyScore))}%`;
+            
+            // Passa alla prossima decisione dopo 4 secondi
+            setTimeout(()=>{
+                showDecision(currentDecision+1);
+            }, 4000);
+        
+        }
+        function showFinalReport() {
+            // ... (il resto del report)
+            const finalReport = document.getElementById('finalReport');
+            finalReport.innerHTML = `
+                <div class="report-title ${safetyScore > 75 ? 'excellent' : safetyScore > 50 ? 'good' : 'poor'}">
+                    ${safetyScore > 75 ? 'Rapporto: ECCELLENTE' : safetyScore > 50 ? 'Rapporto: BUONO' : 'Rapporto: CRITICO'}
+                </div>
+                <div class="report-score">Punteggio Sicurezza: ${Math.max(0, safetyScore)}%</div>
+                
+                <div class="report-metrics">
+                    <div class="metric-card"><div class="metric-value">${userChoices.filter(c => c.correct).length}/${decisions.length}</div><div class="metric-label">Scelte Corrette</div></div>
+                    <div class="metric-card"><div class="metric-value">${totalTime}s</div><div class="metric-label">Tempo Totale Impiegato</div></div>
+                    <div class="metric-card"><div class="metric-value">€${damageScore > 0 ? damageScore.toLocaleString('it-IT') : 0}</div><div class="metric-label">Danni Stimati (€)</div></div>
+                </div>
+
+                <!-- <div class="report-summary">
+                    <h2>Riepilogo Dettagliato</h2>
+                    ${userChoices.map((choice, index) => `
+                        <div class="summary-item ${choice.correct ? 'correct' : 'incorrect'}">
+                            <strong>DECISIONE ${index + 1}: ${choice.text}</strong>
+                            Risultato: ${choice.consequence.replace(/<\/?strong>/g, '')}
+                        </div>
+                    `).join('')}
+                </div> -->
+            `;
+            document.getElementById('decisionsContainer').style.display = 'none';
+            finalReport.classList.add('show');
+            // 🔥 FIX: Spegni l'incendio nel report finale
+            fireBackground.style.height = '0px'; 
+            smokeOverlay.style.opacity = '0';
+        }
+       
+
+    </script>
+</body>
+</html>
